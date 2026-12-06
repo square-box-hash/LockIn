@@ -1,0 +1,143 @@
+# LockIn
+
+An offline-first desktop study suite for JEE Main & Advanced aspirants: a syllabus
+tracker with spaced repetition, a dynamic SWOT engine, a timed PYQ practice bank,
+and a Study Mode you cannot casually cancel.
+
+Built with React + TypeScript + SQLite (WASM). Runs in a browser today; the Tauri
+shell that adds OS-level process and network blocking is specified in
+[`docs/tauri-roadmap.md`](docs/tauri-roadmap.md).
+
+---
+
+## What works in v0.1.0
+
+| Module | Status | Where |
+| --- | --- | --- |
+| **A. Syllabus + spaced repetition** | Working | `#/syllabus`, `#/dashboard` |
+| **B. Dynamic SWOT engine** | Working | `#/swot` |
+| **C. PYQ practice engine** | Working | `#/practice` |
+| **D. AI mentor** | Partial: Socratic ladder + active recall offline; Gemini + rough-work analyzer scaffolded | `#/mentor` |
+| **E. Study Mode** | Working in-app (timer, commitment lock, threat log); OS blocking pending Tauri | `#/focus` |
+
+### Module A — syllabus and spaced repetition
+- Three levels: subject → chapter → micro-topic (66 chapters, 248 micro-topics seeded from the JEE Main + Advanced syllabus: 18/75 Physics, 28/100 Chemistry, 20/73 Mathematics).
+- Per micro-topic: status (Not started / In progress / Revised / Mastered) and confidence 1-5.
+- Fixed interval ladder **1 → 3 → 7 → 21 → 45 days**, modulated by an SM-2 ease factor. Wrong answers and lucky guesses reset the topic to rung 1; low-confidence correct answers keep the rung but halve the wait.
+- **Backlog Redistributor**: missed tasks are spread across the next 3-7 days within a daily minute capacity. Nothing is deleted; days that must go over capacity are reported.
+
+### Module B — dynamic SWOT
+Four quadrants recomputed on every render from real data, never a static text box:
+
+| Quadrant | Rule |
+| --- | --- |
+| Strengths | Status `mastered`, or ≥80% accuracy over ≥15 attempts |
+| Weaknesses | <50% accuracy over ≥5 attempts, or confidence ≤2, or one error tag repeated ≥3× |
+| Opportunities | High-weightage chapters (weightage 3) with not-started or needs-revision micro-topics |
+| Threats | Backlog >20%, ≥2 emergency exits in 7 days, ≥3 sessions started after 23:00 in 14 days |
+
+Every weakness and opportunity has a one-click **Schedule a block** action that
+writes a 45-minute task into today's plan. Thresholds live in one `RULES` object
+in `src/domain/swot.ts`.
+
+### Module C — practice engine
+- Four modes: **SWOT targeted set**, **Speed drill** (2:00-4:00 per question by difficulty), **Deep-dive archive**, **Error re-attempt queue** (a missed question returns after 7 days).
+- Per-question timer is always visible and never hidden.
+- **Mandatory mistake tagging** after any wrong answer or self-declared guess: Conceptual Gap, Silly Error, Time Pressure, Formula Forgotten. Tags feed the SWOT weakness log.
+- KaTeX rendering for LaTeX stems and options.
+- Session summary closes the loop: rate confidence per topic, and the next review date is scheduled.
+
+### Module E — Study Mode
+- Fullscreen timer with no cancel button.
+- **Emergency exit**: 5-minute waiting period, then you must type a ~200-character commitment phrase exactly. Every early exit is logged and shows up in the Threats quadrant.
+- Brain-dump scratchpad (persisted), brown-noise generator (WebAudio, no assets).
+- Crash recovery: a session left open by a closed tab is closed on next launch and the blocker is released.
+- Process/network blocking: **not possible from a browser**. The `BlockerBridge` contract and the Rust implementation sketch are in `docs/tauri-roadmap.md`. The UI states this plainly instead of pretending.
+
+---
+
+## Quick start
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+```
+
+```bash
+npm test           # 41 unit tests across the four engines
+npm run build      # type-check + production bundle in dist/
+npm run preview    # serve the production build
+```
+
+Optional end-to-end check in a real browser (needs `puppeteer-core` and a Chrome
+binary):
+
+```bash
+npm i -D puppeteer-core
+CHROME_PATH=/usr/bin/chromium npm run smoke
+```
+
+It serves `dist/`, walks every page, runs one practice question through the
+Socratic ladder, starts a Study Mode block, and fails on any console error.
+
+No environment variables, no API keys, no network calls. Data lives in the
+browser's SQLite file (persisted to `localStorage`), so a hard refresh keeps
+everything. Use **Settings → Download JSON backup** before clearing site data.
+
+---
+
+## Architecture
+
+```
+src/
+  domain/        pure logic, no DB and no React — fully unit-tested
+    srs.ts         interval ladder + ease, due-date maths
+    backlog.ts     redistributor
+    swot.ts        the four quadrant rules
+    practice.ts    set selection, answer checking, time limits
+    planner.ts     adaptive daily plan
+  db/
+    api.ts       SQLite schema, seeding, every query
+  platform/
+    blocker.ts   BlockerBridge contract + honest browser implementation
+  seed/
+    syllabus.ts  JEE syllabus tree with editorial weightage
+    questions.ts 31 original demo questions (NOT real PYQs)
+  pages/         Dashboard, Syllabus, Practice, Swot, StudyMode, Mentor, Settings
+```
+
+Why this split: the engines are pure functions, so they can be tested without a
+DOM, reused by the Tauri shell, and tuned without touching the UI. The UI never
+computes a due date or a quadrant rule itself.
+
+**Database**: real SQLite via `sql.js` (WASM). The schema is deliberately
+driver-agnostic so the Tauri build can swap in `tauri-plugin-sql` with no changes
+above `src/db/api.ts`.
+
+### Tables
+`nodes` (syllabus tree), `progress` (status, confidence, SRS state), `questions`,
+`attempts`, `tasks`, `sessions`, `swot_notes`, `meta`.
+
+---
+
+## Honest notes
+
+- **The bundled questions are original demo items written for this project, not real JEE papers.** They are badged "demo question" in the UI. Import your own archive in Settings → Import ([format](docs/pyq-import-format.md)).
+- **Weightage scores are editorial** (1 = low, 3 = high yield), a planning aid for the Opportunities quadrant, not official NTA data.
+- **The AI layer is not wired.** There is a key field and a defined interface, but no network code. Nothing in this build calls an external API.
+- **A browser cannot block processes or rewrite hosts.** Study Mode enforces the timer, commitment lock and threat log; closing the tab is not prevented.
+
+---
+
+## Roadmap
+
+1. Tauri v2 shell with the Rust blocker and crash-recovery watchdog ([spec](docs/tauri-roadmap.md)).
+2. Gemini adapter for the Socratic solver on questions with no prepared solution.
+3. Rough-work analyzer (vision) → automatic mistake tagging.
+4. PYQ archive importer UI with a topic matcher and a preview before commit.
+5. Charted progress: accuracy over time per chapter, time-per-question distribution.
+
+## Licence
+
+Not chosen yet — add one before distributing. The code is currently
+"all rights reserved" by default.
