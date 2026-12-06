@@ -1,11 +1,13 @@
-// Headless smoke test: serves the production build and drives it with Chromium.
-// Fails loudly on any console error or unhandled page exception.
+// Headless smoke test: serves the production build, walks every screen, runs a
+// few practice questions end to end and fails on any console error.
+// Requires puppeteer-core and a Chrome binary: CHROME_PATH=... npm run smoke
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer-core');
 
 const DIST = path.join(__dirname, '..', 'dist');
+const SHOTS = path.join(__dirname, '..', 'ui-shots');
 const PORT = 8123;
 
 const MIME = {
@@ -22,7 +24,7 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent(req.url.split('?')[0]);
-  let file = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath);
+  const file = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath);
   if (!file.startsWith(DIST)) {
     res.writeHead(403);
     return res.end();
@@ -37,8 +39,52 @@ const server = http.createServer((req, res) => {
   });
 });
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function answerOne(page) {
+  await page.evaluate(() => { window.location.hash = '#/dashboard'; });
+  await sleep(350);
+  await page.evaluate(() => { window.location.hash = '#/practice'; });
+  await sleep(500);
+  await page.waitForSelector('.list-row', { timeout: 8000 });
+  await page.click('.list-row');
+  await page.waitForSelector('.q-stem', { timeout: 8000 });
+
+  await page.evaluate(() => {
+    const opt = document.querySelector('.option-card');
+    if (opt) { opt.click(); return; }
+    const field = document.querySelector('.card input[type=text], .card textarea');
+    if (field) {
+      const proto = field.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, '2');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  await sleep(150);
+  await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('.card .btn.primary')];
+    const save = buttons.find((b) => /save answer/i.test(b.innerText));
+    if (save) save.click();
+  });
+  await sleep(300);
+  // mandatory mistake tag when the answer was wrong
+  await page.evaluate(() => {
+    const tag = document.querySelector('.hint-panel .chip');
+    if (tag && /gap|error|pressure|formula/i.test(tag.innerText)) tag.click();
+  });
+  await sleep(150);
+  await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('.card .btn.primary')];
+    const next = buttons.find((b) => /save & next|finish/i.test(b.innerText));
+    if (next && !next.disabled) next.click();
+  });
+  await sleep(500);
+}
+
 (async () => {
+  fs.mkdirSync(SHOTS, { recursive: true });
   await new Promise((resolve) => server.listen(PORT, resolve));
+
   const errors = [];
   const browser = await puppeteer.launch({
     executablePath: process.env.CHROME_PATH || '/usr/bin/chromium',
@@ -46,107 +92,97 @@ const server = http.createServer((req, res) => {
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   const page = await browser.newPage();
-  await page.setViewport({ width: 1440, height: 980 });
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-  });
+  await page.setViewport({ width: 1280, height: 860 });
+  page.on('console', (msg) => { if (msg.type() === 'error') errors.push(`console: ${msg.text()}`); });
   page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
   await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle0' });
-  await page.waitForFunction(() => document.body.innerText.includes('Today'), { timeout: 20000 });
+  await page.waitForFunction(() => document.body.innerText.includes('Reviews due today'), { timeout: 20000 });
 
   const report = {};
-  const text = () => page.evaluate(() => document.body.innerText);
+  report.dashboard = (await page.evaluate(() => document.body.innerText)).slice(0, 120).replace(/\s+/g, ' ');
 
-  report.dashboard = (await text()).slice(0, 160).replace(/\s+/g, ' ');
-  report.dueCount = await page.$eval('.nav-badge', (el) => el.textContent).catch(() => null);
-
-  // Syllabus: set a status and a confidence on the first micro-topic.
+  // syllabus: pick a chapter, set a confidence, change a status
   await page.evaluate(() => { window.location.hash = '#/syllabus'; });
-  await page.waitForFunction(() => document.body.innerText.includes('Syllabus tracker'));
-  await page.click('.tree-subject-head');
-  await page.waitForSelector('.tree-chapter-head');
-  await page.click('.tree-chapter-head');
-  await page.waitForSelector('.tree-topic');
-  await page.select('.tree-topic select', 'revised');
-  await page.click('.tree-topic .conf-dot:nth-child(4)');
-  await new Promise((r) => setTimeout(r, 400));
-  report.syllabusRows = await page.$$eval('.tree-topic', (els) => els.length);
+  await page.waitForSelector('.chapter-row', { timeout: 8000 });
+  await page.click('.chapter-row');
+  await sleep(300);
+  await page.evaluate(() => {
+    const dots = document.querySelectorAll('.topic-row .dot');
+    if (dots[3]) dots[3].click();
+  });
+  await sleep(400);
+  report.syllabusTopics = await page.$$eval('.topic-row', (els) => els.length);
 
-  // Practice: run one demo question end to end.
+  // practice: three questions
+  for (let i = 0; i < 3; i++) await answerOne(page);
+
+  // practice run screenshot with hint open
+  await page.evaluate(() => { window.location.hash = '#/dashboard'; });
+  await sleep(300);
   await page.evaluate(() => { window.location.hash = '#/practice'; });
-  await page.waitForFunction(() => document.body.innerText.includes('Practice'));
-  await page.click('.mode-card');
-  await page.waitForSelector('.q-stem');
-  report.questionStem = (await page.$eval('.q-stem', (el) => el.innerText)).slice(0, 120).replace(/\s+/g, ' ');
-  report.hasKaTeX = await page.$$eval('.katex', (els) => els.length);
-  await page.click('.option');
-  await page.click('.btn.primary');
-  await page.waitForSelector('.reveal');
-  await page.click('.reveal .btn');
-  await new Promise((r) => setTimeout(r, 200));
-  report.socraticLevel1 = (await page.$eval('.reveal', (el) => el.innerText)).slice(0, 120).replace(/\s+/g, ' ');
+  await sleep(500);
+  await page.waitForSelector('.list-row', { timeout: 8000 });
+  await page.click('.list-row');
+  await page.waitForSelector('.q-stem', { timeout: 8000 });
+  await page.evaluate(() => {
+    const opt = document.querySelector('.option-card');
+    if (opt) opt.click();
+    const hint = [...document.querySelectorAll('.btn')].find((b) => /hint/i.test(b.innerText));
+    if (hint) hint.click();
+  });
+  await sleep(500);
+  report.practiceHasMath = await page.$$eval('.katex', (els) => els.length);
+  report.paletteButtons = await page.$$eval('.palette-btn', (els) => els.length);
+  await page.screenshot({ path: path.join(SHOTS, 'practice-run.png') });
 
-  // SWOT board
-  await page.evaluate(() => { window.location.hash = '#/swot'; });
-  await page.waitForFunction(() => document.body.innerText.includes('SWOT board'));
-  report.swotQuads = await page.$$eval('.quad', (els) => els.length);
+  // summary
+  await page.evaluate(() => {
+    const submit = [...document.querySelectorAll('.rail .btn')].find((b) => /submit/i.test(b.innerText));
+    if (submit) submit.click();
+  });
+  await sleep(600);
+  report.summaryVisible = await page.evaluate(() => document.body.innerText.includes('Session summary'));
 
-  // Study Mode: start a block, confirm the timer runs and there is no cancel.
+  for (const route of ['dashboard', 'syllabus', 'swot', 'mentor', 'settings']) {
+    await page.evaluate((r) => { window.location.hash = `#/${r}`; }, route);
+    await sleep(700);
+    await page.screenshot({ path: path.join(SHOTS, `${route}.png`) });
+  }
+
+  // study mode: setup, then a live block
   await page.evaluate(() => { window.location.hash = '#/focus'; });
-  await page.waitForFunction(() => document.body.innerText.includes('Study Mode'));
-  await page.click('.btn.primary.block');
-  await page.waitForSelector('.focus-clock');
-  await new Promise((r) => setTimeout(r, 1600));
+  await sleep(600);
+  await page.screenshot({ path: path.join(SHOTS, 'focus-setup.png') });
+  await page.evaluate(() => {
+    const start = [...document.querySelectorAll('.btn.primary')].find((b) => /start .*block/i.test(b.innerText));
+    if (start) start.click();
+  });
+  await page.waitForSelector('.focus-clock', { timeout: 8000 });
+  await sleep(1400);
   report.focusClock = await page.$eval('.focus-clock', (el) => el.innerText);
   report.focusHasCancel = await page.$$eval('.focus-stage button', (els) =>
-    els.map((e) => e.innerText.toLowerCase()).filter((t) => t.includes('cancel') || t === 'stop'),
+    els.map((e) => e.innerText.toLowerCase()).filter((t) => t.includes('cancel')),
   );
-  await page.click('.btn.danger');
-  await new Promise((r) => setTimeout(r, 300));
-  report.emergencyText = (await page.$eval('.focus-stage', (el) => el.innerText)).match(/Emergency exit unlocks in[^\n]*/)?.[0] ?? null;
-  await page.screenshot({ path: path.join(__dirname, '..', 'shot-focus.png') });
+  await page.screenshot({ path: path.join(SHOTS, 'focus-active.png') });
 
-  // Mentor + Settings
-  await page.evaluate(() => { window.location.hash = '#/mentor'; });
-  await page.waitForFunction(() => document.body.innerText.includes('Mentor'), { timeout: 8000 });
-  report.mentorPrompts = await page.$$eval('.swot-item', (els) => els.length);
-
-  await page.evaluate(() => { window.location.hash = '#/settings'; });
-  await page.waitForFunction(() => document.body.innerText.includes('Settings'));
-  report.settingsBank = (await page.evaluate(() => document.body.innerText)).match(/Total\s*\n?(\d+)/)?.[1] ?? null;
-
-  // Persistence: reload and confirm the status change survived.
+  // persistence
   await page.evaluate(() => { window.location.hash = '#/dashboard'; });
-  await new Promise((r) => setTimeout(r, 200));
+  await sleep(300);
   await page.reload({ waitUntil: 'networkidle0' });
-  await page.waitForFunction(() => document.body.innerText.includes('Today'));
+  await page.waitForFunction(() => document.body.innerText.includes('Reviews due today'), { timeout: 15000 });
   await page.evaluate(() => { window.location.hash = '#/syllabus'; });
-  await page.waitForFunction(() => document.body.innerText.includes('Syllabus tracker'));
-  await page.click('.tree-subject-head');
-  await page.waitForSelector('.tree-chapter-head');
-  await page.click('.tree-chapter-head');
-  await page.waitForSelector('.tree-topic');
-  report.persistedStatus = await page.$eval('.tree-topic select', (el) => el.value);
-
-  await page.screenshot({ path: path.join(__dirname, '..', 'shot-syllabus.png') });
-
-  // Screenshots of every route for visual review.
-  for (const route of ['dashboard', 'practice', 'swot', 'mentor', 'settings']) {
-    await page.evaluate((r) => { window.location.hash = `#/${r}`; }, route);
-    await new Promise((res) => setTimeout(res, 700));
-    await page.screenshot({ path: path.join(__dirname, '..', `shot-${route}.png`) });
-  }
-  await page.evaluate(() => { window.location.hash = '#/dashboard'; });
-  await new Promise((r) => setTimeout(r, 500));
-  await page.screenshot({ path: path.join(__dirname, '..', 'shot-dashboard.png') });
+  await page.waitForSelector('.chapter-row', { timeout: 8000 });
+  await page.click('.chapter-row');
+  await sleep(400);
+  report.persistedConfidence = await page.$$eval('.topic-row .dot.on', (els) => els.length);
 
   console.log(JSON.stringify({ report, errors }, null, 2));
   await browser.close();
   server.close();
   process.exit(errors.length ? 1 : 0);
 })().catch((err) => {
-  console.error('SMOKE FAILED', err);
+  console.error('SMOKE FAILED', err.message);
   server.close();
   process.exit(2);
 });

@@ -27,6 +27,7 @@ export default function Settings() {
   const { version, refresh, toast } = useApp();
   const [payload, setPayload] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem('lockin.geminiKey') ?? '');
 
   const stats = useMemo(() => {
     const questions = allQuestions();
@@ -73,33 +74,27 @@ export default function Settings() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Everything is local</div>
           <h1>Settings</h1>
-          <p>Everything is local. Nothing leaves this machine unless you export it.</p>
         </div>
+        <span className="chip lime">Offline mode</span>
       </div>
 
-      <div className="grid cols-2">
+      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', alignItems: 'start' }}>
         <div className="card">
-          <h2>Question bank</h2>
-          <div className="grid cols-3" style={{ gap: 10, marginBottom: 16 }}>
-            <div className="tile violet" style={{ padding: '12px 14px' }}>
-              <div className="stat-label">Total</div>
-              <div className="stat-value" style={{ fontSize: 24 }}>{stats.total}</div>
-            </div>
-            <div className="tile mint" style={{ padding: '12px 14px' }}>
-              <div className="stat-label">Imported</div>
-              <div className="stat-value" style={{ fontSize: 24 }}>{stats.imported}</div>
-            </div>
-            <div className="tile lemon" style={{ padding: '12px 14px' }}>
-              <div className="stat-label">Demo</div>
-              <div className="stat-value" style={{ fontSize: 24 }}>{stats.demo}</div>
-            </div>
+          <div className="card-title" style={{ marginBottom: 12 }}>
+            Question bank
+          </div>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 18 }}>
+            <span className="chip lime-soft">{stats.total} total</span>
+            <span className="chip grey">{stats.imported} imported</span>
+            <span className="chip lilac">{stats.demo} demo</span>
           </div>
 
           <h3>Import PYQs</h3>
           <p className="small muted">
             Paste JSON or pick a file. <code>subject</code>, <code>chapter</code> and <code>topic</code> must match the
-            seeded syllabus names exactly, otherwise the row is skipped and counted. Full format:{' '}
+            seeded syllabus names exactly, or the row is skipped and counted. Format:{' '}
             <code>docs/pyq-import-format.md</code>.
           </p>
           <input type="file" accept="application/json,.json" onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
@@ -107,60 +102,88 @@ export default function Settings() {
             value={payload}
             onChange={(e) => setPayload(e.target.value)}
             placeholder="Paste question JSON here…"
-            style={{ marginTop: 10, minHeight: 160, fontFamily: 'var(--mono)', fontSize: 12 }}
+            style={{ marginTop: 10, minHeight: 150, fontFamily: 'var(--mono)', fontSize: 12 }}
           />
           <div className="row" style={{ marginTop: 10, gap: 8 }}>
             <button className="btn primary" onClick={doImport} disabled={!payload.trim()}>
               Import
             </button>
-            <button className="btn ghost" onClick={() => setPayload(SAMPLE)}>
+            <button className="btn outline" onClick={() => setPayload(SAMPLE)}>
               Load sample
             </button>
           </div>
         </div>
 
-        <div className="card">
-          <h2>Backup and reset</h2>
-          <p className="small muted">
-            The export includes the syllabus state, progress, attempts, tasks, sessions and notes — a full restore file,
-            not just questions.
-          </p>
-          <button className="btn" onClick={download}>
-            Download JSON backup
-          </button>
-
-          <div className="divider" />
-
-          <h3>Reset local database</h3>
-          <p className="small muted">
-            Deletes every attempt, task, session and progress record, then reseeds the syllabus and demo questions. This
-            cannot be undone.
-          </p>
-          {!confirmReset ? (
-            <button className="btn danger" onClick={() => setConfirmReset(true)}>
-              Reset…
-            </button>
-          ) : (
-            <div className="row" style={{ gap: 8 }}>
-              <button
-                className="btn danger"
-                onClick={() => {
-                  resetDatabase();
-                  window.location.reload();
-                }}
-              >
-                Yes, delete everything
-              </button>
-              <button className="btn ghost" onClick={() => setConfirmReset(false)}>
-                Cancel
-              </button>
+        <div className="grid" style={{ gap: 16 }}>
+          <div className="card">
+            <div className="card-title" style={{ marginBottom: 8 }}>
+              Backup and reset
             </div>
-          )}
+            <p className="small muted">
+              The export is a full restore file: syllabus state, progress, attempts, tasks, sessions and notes.
+            </p>
+            <button className="btn" onClick={download}>
+              Download JSON backup
+            </button>
+
+            <div className="divider" />
+
+            <h3>Reset local database</h3>
+            <p className="small muted">
+              Deletes every attempt, task, session and progress record, then reseeds the syllabus and demo questions. This
+              cannot be undone.
+            </p>
+            {!confirmReset ? (
+              <button className="btn danger" onClick={() => setConfirmReset(true)}>
+                Reset…
+              </button>
+            ) : (
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  className="btn danger"
+                  onClick={() => {
+                    resetDatabase();
+                    window.location.reload();
+                  }}
+                >
+                  Yes, delete everything
+                </button>
+                <button className="btn ghost" onClick={() => setConfirmReset(false)}>
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="card-title" style={{ marginBottom: 8 }}>
+              AI layer (not wired)
+            </div>
+            <p className="small muted">
+              Planned: Gemini with a strict JSON schema so every reply stays inside the JEE syllabus. There is no request
+              code behind this field yet.
+            </p>
+            <label className="field">
+              <span>Gemini API key (stored only in this browser)</span>
+              <input
+                type="password"
+                value={apiKey}
+                placeholder="AIza…"
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  localStorage.setItem('lockin.geminiKey', e.target.value);
+                }}
+              />
+            </label>
+            <div className="alert warn">Status: interface defined, implementation pending.</div>
+          </div>
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 14 }}>
-        <h2>Study Mode blocker</h2>
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="card-title" style={{ marginBottom: 10 }}>
+          Study Mode blocker
+        </div>
         <table>
           <tbody>
             <tr>
@@ -182,14 +205,6 @@ export default function Settings() {
           </tbody>
         </table>
         <p className="tiny dim" style={{ marginTop: 10, marginBottom: 0 }}>
-          OS-level blocking is implemented in the Tauri shell, not here. The browser build enforces the timer,
-          commitment lock and threat log only.
-        </p>
-      </div>
-
-      <div className="card" style={{ marginTop: 14 }}>
-        <h2>About</h2>
-        <p className="small muted" style={{ marginBottom: 0 }}>
           LockIn v0.1.0 · React + TypeScript + SQLite (WASM) · offline-first. Bundled questions are original demo items,
           not real JEE papers. Weightage scores are editorial planning aids, not official NTA data.
         </p>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppContext, type Route } from './context';
+import { NAV } from './nav';
 import { Icon } from './components/Icons';
 import { initDatabase, dueTopics, sweepMissedTasks, allSessions } from './db/api';
 import Dashboard from './pages/Dashboard';
@@ -10,19 +11,9 @@ import StudyMode from './pages/StudyMode';
 import Mentor from './pages/Mentor';
 import Settings from './pages/Settings';
 
-const ROUTES: { id: Route; label: string; icon: 'dashboard' | 'syllabus' | 'practice' | 'swot' | 'focus' | 'mentor' | 'settings' }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
-  { id: 'syllabus', label: 'Syllabus', icon: 'syllabus' },
-  { id: 'practice', label: 'Practice', icon: 'practice' },
-  { id: 'swot', label: 'SWOT', icon: 'swot' },
-  { id: 'focus', label: 'Study Mode', icon: 'focus' },
-  { id: 'mentor', label: 'Mentor', icon: 'mentor' },
-  { id: 'settings', label: 'Settings', icon: 'settings' },
-];
-
 function parseHash(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  const found = ROUTES.find((r) => r.id === raw);
+  const found = NAV.find((r) => r.id === raw) ?? (raw === 'settings' ? { id: 'settings' as Route } : undefined);
   return found ? found.id : 'dashboard';
 }
 
@@ -99,40 +90,48 @@ export default function App() {
     );
   }
 
+  // Practice runs as a full-width CBT screen with its own top bar, like a real
+  // exam interface: no app chrome competing with the paper.
+  const full = route === 'practice';
+
   return (
     <AppContext.Provider value={ctx}>
-      <div className="shell">
-        <aside className="sidebar">
-          <div className="brand">
-            <div className="brand-mark">L</div>
-            <div>
+      <div className={`shell${full ? ' full' : ''}`}>
+        {!full && (
+          <aside className="sidebar">
+            <div className="brand">
+              <div className="brand-mark">
+                <Icon name="lock" size={17} />
+              </div>
               <div className="brand-name">LockIn</div>
-              <div className="brand-sub">JEE suite</div>
             </div>
-          </div>
 
-          {ROUTES.map((item) => (
-            <button
-              key={item.id}
-              className={`nav-item${route === item.id ? ' active' : ''}`}
-              onClick={() => navigate(item.id)}
-            >
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-              {item.id === 'syllabus' && dueCount > 0 && <span className="nav-badge">{dueCount}</span>}
-              {item.id === 'focus' && activeSession && <span className="nav-badge">live</span>}
-            </button>
-          ))}
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                className={`nav-item${route === item.id ? ' active' : ''}`}
+                onClick={() => navigate(item.id)}
+              >
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                {item.id === 'syllabus' && dueCount > 0 && <span className="nav-badge">{dueCount}</span>}
+                {item.id === 'focus' && activeSession && <span className="nav-badge">live</span>}
+              </button>
+            ))}
 
-          <div className="sidebar-foot">
-            <b style={{ color: 'var(--muted)' }}>Offline-first</b>
-            <br />
-            Data lives in this browser's SQLite file. Nothing leaves this machine.
-            <div style={{ marginTop: 8, opacity: 0.75 }}>v0.1.0</div>
-          </div>
-        </aside>
+            <div className="sidebar-foot">
+              <button
+                className={`nav-item${route === 'settings' ? ' active' : ''}`}
+                onClick={() => navigate('settings')}
+              >
+                <Icon name="settings" />
+                <span>Settings</span>
+              </button>
+            </div>
+          </aside>
+        )}
 
-        <main className="main">
+        <main className={`main${full ? ' wide' : ''}`}>
           {route === 'dashboard' && <Dashboard />}
           {route === 'syllabus' && <Syllabus />}
           {route === 'practice' && <Practice />}

@@ -86,6 +86,19 @@ everything. Use **Settings → Download JSON backup** before clearing site data.
 
 ---
 
+## Design
+
+The UI follows a single system, taken from the reference boards in the project brief:
+
+- cream canvas (`#faf9f5`) with peach, lilac and green radial washes
+- floating white sidebar card, black pill for the active route
+- lime hero card, peach for "needs work", lavender for opportunities, grey for warnings
+- 26px card radii, pill buttons, 8px progress bars, confidence dots
+- Practice runs as a full-width CBT screen (no sidebar) with a question palette
+- Study Mode is the one dark surface: `#121212`, thin 190px timer, lime progress
+
+Every colour and radius is a CSS custom property at the top of `src/styles.css`.
+
 ## Architecture
 
 ```

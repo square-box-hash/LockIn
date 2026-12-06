@@ -5,3 +5,4 @@ shot-*.png
 .DS_Store
 .vite/
 src-tauri/target/
+ui-shots/
