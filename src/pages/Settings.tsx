@@ -81,18 +81,18 @@ export default function Settings() {
       <div className="grid cols-2">
         <div className="card">
           <h2>Question bank</h2>
-          <div className="grid cols-3" style={{ gap: 8, marginBottom: 14 }}>
-            <div className="card tight" style={{ background: 'var(--bg-soft)' }}>
+          <div className="grid cols-3" style={{ gap: 10, marginBottom: 16 }}>
+            <div className="tile violet" style={{ padding: '12px 14px' }}>
               <div className="stat-label">Total</div>
-              <div className="stat-value" style={{ fontSize: 22 }}>{stats.total}</div>
+              <div className="stat-value" style={{ fontSize: 24 }}>{stats.total}</div>
             </div>
-            <div className="card tight" style={{ background: 'var(--bg-soft)' }}>
+            <div className="tile mint" style={{ padding: '12px 14px' }}>
               <div className="stat-label">Imported</div>
-              <div className="stat-value" style={{ fontSize: 22 }}>{stats.imported}</div>
+              <div className="stat-value" style={{ fontSize: 24 }}>{stats.imported}</div>
             </div>
-            <div className="card tight" style={{ background: 'var(--bg-soft)' }}>
+            <div className="tile lemon" style={{ padding: '12px 14px' }}>
               <div className="stat-label">Demo</div>
-              <div className="stat-value" style={{ fontSize: 22 }}>{stats.demo}</div>
+              <div className="stat-value" style={{ fontSize: 24 }}>{stats.demo}</div>
             </div>
           </div>
 

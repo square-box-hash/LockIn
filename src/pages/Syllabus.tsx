@@ -51,6 +51,34 @@ export default function Syllabus() {
         </div>
       </div>
 
+      <div className="grid cols-4" style={{ marginBottom: 18 }}>
+        <div className="tile mint">
+          <div className="stat-label">Mastered</div>
+          <div className="stat-value">{data.topics.filter((t) => data.progress[t.id]?.status === 'mastered').length}</div>
+          <div className="tiny dim">of {data.topics.length} micro-topics</div>
+        </div>
+        <div className="tile violet">
+          <div className="stat-label">In progress</div>
+          <div className="stat-value">
+            {data.topics.filter((t) => {
+              const st = data.progress[t.id]?.status;
+              return st === 'in_progress' || st === 'revised';
+            }).length}
+          </div>
+          <div className="tiny dim">touched at least once</div>
+        </div>
+        <div className="tile sky">
+          <div className="stat-label">Chapters</div>
+          <div className="stat-value">{data.chapters.length}</div>
+          <div className="tiny dim">across 3 subjects</div>
+        </div>
+        <div className="tile orange">
+          <div className="stat-label">Untouched</div>
+          <div className="stat-value">{data.topics.filter((t) => (data.progress[t.id]?.status ?? 'not_started') === 'not_started').length}</div>
+          <div className="tiny dim">not started yet</div>
+        </div>
+      </div>
+
       <div className="row" style={{ marginBottom: 14, gap: 10 }}>
         <input
           type="search"

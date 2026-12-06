@@ -130,6 +130,13 @@ const server = http.createServer((req, res) => {
   report.persistedStatus = await page.$eval('.tree-topic select', (el) => el.value);
 
   await page.screenshot({ path: path.join(__dirname, '..', 'shot-syllabus.png') });
+
+  // Screenshots of every route for visual review.
+  for (const route of ['dashboard', 'practice', 'swot', 'mentor', 'settings']) {
+    await page.evaluate((r) => { window.location.hash = `#/${r}`; }, route);
+    await new Promise((res) => setTimeout(res, 700));
+    await page.screenshot({ path: path.join(__dirname, '..', `shot-${route}.png`) });
+  }
   await page.evaluate(() => { window.location.hash = '#/dashboard'; });
   await new Promise((r) => setTimeout(r, 500));
   await page.screenshot({ path: path.join(__dirname, '..', 'shot-dashboard.png') });

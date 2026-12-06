@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppContext, type Route } from './context';
+import { Icon } from './components/Icons';
 import { initDatabase, dueTopics, sweepMissedTasks, allSessions } from './db/api';
 import Dashboard from './pages/Dashboard';
 import Syllabus from './pages/Syllabus';
@@ -9,14 +10,14 @@ import StudyMode from './pages/StudyMode';
 import Mentor from './pages/Mentor';
 import Settings from './pages/Settings';
 
-const ROUTES: { id: Route; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'syllabus', label: 'Syllabus' },
-  { id: 'practice', label: 'Practice' },
-  { id: 'swot', label: 'SWOT' },
-  { id: 'focus', label: 'Study Mode' },
-  { id: 'mentor', label: 'Mentor' },
-  { id: 'settings', label: 'Settings' },
+const ROUTES: { id: Route; label: string; icon: 'dashboard' | 'syllabus' | 'practice' | 'swot' | 'focus' | 'mentor' | 'settings' }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'syllabus', label: 'Syllabus', icon: 'syllabus' },
+  { id: 'practice', label: 'Practice', icon: 'practice' },
+  { id: 'swot', label: 'SWOT', icon: 'swot' },
+  { id: 'focus', label: 'Study Mode', icon: 'focus' },
+  { id: 'mentor', label: 'Mentor', icon: 'mentor' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 function parseHash(): Route {
@@ -116,6 +117,7 @@ export default function App() {
               className={`nav-item${route === item.id ? ' active' : ''}`}
               onClick={() => navigate(item.id)}
             >
+              <Icon name={item.icon} />
               <span>{item.label}</span>
               {item.id === 'syllabus' && dueCount > 0 && <span className="nav-badge">{dueCount}</span>}
               {item.id === 'focus' && activeSession && <span className="nav-badge">live</span>}
@@ -123,9 +125,10 @@ export default function App() {
           ))}
 
           <div className="sidebar-foot">
-            Offline-first. Data lives in this browser's SQLite file.
+            <b style={{ color: 'var(--muted)' }}>Offline-first</b>
             <br />
-            v0.1.0
+            Data lives in this browser's SQLite file. Nothing leaves this machine.
+            <div style={{ marginTop: 8, opacity: 0.75 }}>v0.1.0</div>
           </div>
         </aside>
 
