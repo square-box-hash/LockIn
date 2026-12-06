@@ -24,6 +24,21 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent(req.url.split('?')[0]);
+
+  // Mirror the deployed shape of the mentor function with no key configured,
+  // so the client's offline path is what gets tested here.
+  if (urlPath === '/api/mentor') {
+    res.writeHead(req.method === 'GET' ? 200 : 503, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify(
+        req.method === 'GET'
+          ? { configured: false, model: null }
+          : { error: 'not_configured', message: 'Set GEMINI_API_KEY in the Vercel project environment variables.' },
+      ),
+    );
+    return;
+  }
+
   const file = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath);
   if (!file.startsWith(DIST)) {
     res.writeHead(403);
@@ -149,6 +164,14 @@ async function answerOne(page) {
     await sleep(700);
     await page.screenshot({ path: path.join(SHOTS, `${route}.png`) });
   }
+
+  // mentor must report the offline path when the function has no key
+  await page.evaluate(() => { window.location.hash = '#/mentor'; });
+  await sleep(700);
+  report.mentorChip = await page.evaluate(() => {
+    const chips = [...document.querySelectorAll('.page-head .chip')].map((c) => c.innerText.trim());
+    return chips[0] ?? null;
+  });
 
   // study mode: setup, then a live block
   await page.evaluate(() => { window.location.hash = '#/focus'; });

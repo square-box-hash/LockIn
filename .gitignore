@@ -6,3 +6,6 @@ shot-*.png
 .vite/
 src-tauri/target/
 ui-shots/
+.env
+.env.local
+.vercel/

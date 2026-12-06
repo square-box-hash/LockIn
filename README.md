@@ -17,7 +17,7 @@ shell that adds OS-level process and network blocking is specified in
 | **A. Syllabus + spaced repetition** | Working | `#/syllabus`, `#/dashboard` |
 | **B. Dynamic SWOT engine** | Working | `#/swot` |
 | **C. PYQ practice engine** | Working | `#/practice` |
-| **D. AI mentor** | Partial: Socratic ladder + active recall offline; Gemini + rough-work analyzer scaffolded | `#/mentor` |
+| **D. AI mentor** | Working in two modes: offline staged hints, or live Gemini once `GEMINI_API_KEY` is set on the server | `#/mentor` |
 | **E. Study Mode** | Working in-app (timer, commitment lock, threat log); OS blocking pending Tauri | `#/focus` |
 
 ### Module A — syllabus and spaced repetition
@@ -56,6 +56,21 @@ in `src/domain/swot.ts`.
 
 ---
 
+## AI mentor (optional)
+
+The mentor answers in stages — concept, then first step, then worked step, then full solution — and refuses anything outside the JEE syllabus. It runs **offline by default** using the hints stored on each question.
+
+To switch on the live model, set one server-side variable in Vercel and redeploy:
+
+| Name | Where | Value |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | Vercel env vars (server only) | your key |
+| `GEMINI_MODEL` | optional | `gemini-3.8-flash` |
+
+That is the whole setup — no code change. Full walkthrough, guardrails and troubleshooting: [`docs/ai-setup.md`](docs/ai-setup.md).
+
+**Never use a `VITE_` prefix.** Vite inlines `VITE_*` variables into the public bundle, which would publish your key to every visitor. The key stays inside `api/mentor.ts`, a serverless function; the browser only calls `/api/mentor`.
+
 ## Quick start
 
 ```bash
@@ -64,7 +79,7 @@ npm run dev        # http://localhost:5173
 ```
 
 ```bash
-npm test           # 41 unit tests across the four engines
+npm test           # 51 unit tests across the engines and the mentor prompt/parser
 npm run build      # type-check + production bundle in dist/
 npm run preview    # serve the production build
 ```
@@ -80,7 +95,7 @@ CHROME_PATH=/usr/bin/chromium npm run smoke
 It serves `dist/`, walks every page, runs one practice question through the
 Socratic ladder, starts a Study Mode block, and fails on any console error.
 
-No environment variables, no API keys, no network calls. Data lives in the
+No API key needed: without one the app is fully offline and the mentor uses the local hint bank. `npm run dev` serves the SPA only — use `vercel dev` if you want `/api` locally. Data lives in the
 browser's SQLite file (persisted to `localStorage`), so a hard refresh keeps
 everything. Use **Settings → Download JSON backup** before clearing site data.
 

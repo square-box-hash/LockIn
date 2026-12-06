@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context';
-import { allAttempts, allNodes, allQuestions, dueTopics, gradeReview } from '../db/api';
+import { allAttempts, allNodes, allQuestions, allSessions, dueTopics, gradeReview } from '../db/api';
 import { MathText } from '../components/MathText';
 import { Icon } from '../components/Icons';
+import { askMentor, fetchAiStatus, type AiStatus } from '../platform/ai';
+import type { MentorStage } from '../domain/mentor';
 
 interface Message {
   role: 'bot' | 'me';
@@ -15,8 +17,21 @@ const STAGES = ['1 · Nudge', '2 · Hint', '3 · Worked step', '4 · Full soluti
 export default function Mentor() {
   const { version, refresh, toast } = useApp();
   const [input, setInput] = useState('');
-  const [stage, setStage] = useState(1);
+  const [stage, setStage] = useState<MentorStage>(1);
   const [messages, setMessages] = useState<Message[] | null>(null);
+  const [ai, setAi] = useState<AiStatus | null>(null);
+  const [thinking, setThinking] = useState(false);
+  const [fellBack, setFellBack] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAiStatus().then((status) => {
+      if (!cancelled) setAi(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const data = useMemo(() => {
     const questions = allQuestions();
@@ -33,7 +48,7 @@ export default function Mentor() {
       anchor,
       topicName,
       due: dueTopics(),
-      weaknessCount: attempts.filter((a) => !a.correct).length,
+      studyModeActive: allSessions().some((s) => s.endedAt === null),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
@@ -57,21 +72,56 @@ export default function Mentor() {
 
   const thread = messages ?? opener;
 
-  const send = () => {
+  const send = async () => {
     const text = input.trim();
-    if (!text) return;
+    if (!text || thinking) return;
+
+    if (data.studyModeActive) {
+      toast('Study Mode is running. The mentor stays closed until the block ends.');
+      return;
+    }
 
     const next: Message[] = [...thread, { role: 'me', text }];
+    setMessages(next);
+    setInput('');
     const anchor = data.anchor;
 
     if (!anchor) {
       next.push({
         role: 'bot',
-        text: 'Noted. Log it as a low-confidence topic on the Syllabus page — that puts it in your weaknesses and into the next revision cycle.',
+        text: 'Noted. Log it as a low-confidence topic on the Syllabus page — that puts it into your weaknesses and the next revision cycle.',
       });
-      setMessages(next);
-      setInput('');
+      setMessages([...next]);
       return;
+    }
+
+    // Online: ask the model, still staged. Offline or failing: use the bank.
+    if (ai?.configured) {
+      setThinking(true);
+      const answer = await askMentor({
+        question: {
+          subject: anchor.subject,
+          topic: data.topicName ?? '',
+          stem: anchor.stem,
+          concept: anchor.concept,
+          hint: anchor.hint,
+          solution: anchor.solution,
+        },
+        stage,
+        message: text,
+      });
+      setThinking(false);
+
+      if (answer) {
+        next.push({ role: 'bot', text: answer.reply, math: true });
+        setMessages([...next]);
+        setStage(answer.stage);
+        return;
+      }
+      if (!fellBack) {
+        setFellBack(true);
+        toast('AI unavailable — using the offline hint ladder.');
+      }
     }
 
     const content = [anchor.concept, anchor.hint, anchor.solution][Math.min(stage - 1, 2)];
@@ -81,11 +131,9 @@ export default function Mentor() {
         : stage === 2
           ? 'Now the setup — take the first step yourself before reading further:'
           : 'Full worked solution, since you asked:';
-
     next.push({ role: 'bot', text: `${lead} ${content}`, math: true });
-    setMessages(next);
-    setStage((s) => Math.min(4, s + 1));
-    setInput('');
+    setMessages([...next]);
+    setStage((s) => Math.min(4, s + 1) as MentorStage);
   };
 
   const recallPrompt = data.anchor
@@ -94,6 +142,19 @@ export default function Mentor() {
       ? `Active recall: explain ${data.due[0].name} in your own words.`
       : 'Active recall: pick any chapter and write its three most important formulae.';
 
+  const chip =
+    ai === null ? (
+      <span className="chip grey">Checking AI…</span>
+    ) : ai.configured ? (
+      <span className="chip lime" title={`Model: ${ai.model ?? 'configured'}`}>
+        AI connected
+      </span>
+    ) : (
+      <span className="chip lime" title="No GEMINI_API_KEY on the server, so staged hints come from the question bank">
+        Offline mode
+      </span>
+    );
+
   return (
     <>
       <div className="page-head">
@@ -101,7 +162,7 @@ export default function Mentor() {
           <div className="eyebrow">Socratic first, answers last</div>
           <h1>Mentor</h1>
         </div>
-        <span className="chip lime">Offline mode</span>
+        {chip}
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: '1fr 340px', alignItems: 'start' }}>
@@ -112,6 +173,11 @@ export default function Mentor() {
                 {m.math ? <MathText text={m.text} /> : m.text}
               </div>
             ))}
+            {thinking && (
+              <div className="bubble bot" style={{ color: 'var(--ink-3)' }}>
+                Thinking…
+              </div>
+            )}
           </div>
 
           <div style={{ marginTop: 'auto' }}>
@@ -125,16 +191,17 @@ export default function Mentor() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') send();
+                  if (e.key === 'Enter') void send();
                 }}
               />
-              <button className="btn primary" onClick={send} disabled={!input.trim()}>
+              <button className="btn primary" onClick={() => void send()} disabled={!input.trim() || thinking}>
                 Send
               </button>
             </div>
             <p className="tiny dim" style={{ margin: '10px 0 0' }}>
-              Staged prompts come from the question bank in this app. No network calls, no AI yet — the Gemini adapter is
-              still a TODO.
+              {ai?.configured
+                ? `Live mentor via a server function (${ai.model}). The key stays on the server — it is never sent to this browser.`
+                : 'Staged prompts come from the question bank in this app. Add GEMINI_API_KEY on the server to switch the mentor on.'}
             </p>
           </div>
         </div>
@@ -143,17 +210,14 @@ export default function Mentor() {
           <div className="ladder">
             <h2>Help ladder</h2>
             {STAGES.map((label, i) => (
-              <div
-                key={label}
-                className={`ladder-step${stage === i + 1 ? ' active' : stage > i + 1 ? ' done' : ''}`}
-              >
+              <div key={label} className={`ladder-step${stage === i + 1 ? ' active' : stage > i + 1 ? ' done' : ''}`}>
                 {label}
                 {stage > i + 1 && <span style={{ marginLeft: 'auto', fontSize: 11 }}>used</span>}
               </div>
             ))}
             <p className="tiny" style={{ color: '#9a958c', margin: '12px 0 0' }}>
-              Each step you open is logged against the question, so the SWOT engine can see whether you are leaning on
-              hints.
+              The full solution unlocks at step 4. Each step you open is logged against the question, so the SWOT engine
+              can see whether you are leaning on hints.
             </p>
           </div>
 
@@ -163,11 +227,7 @@ export default function Mentor() {
               Upload a photo and the mentor will tag your mistake. Coming soon — it needs a vision model and a file picker
               in the desktop shell.
             </p>
-            <button
-              className="btn block"
-              style={{ borderStyle: 'dashed', color: 'var(--ink-3)', marginTop: 6 }}
-              disabled
-            >
+            <button className="btn block" style={{ borderStyle: 'dashed', color: 'var(--ink-3)', marginTop: 6 }} disabled>
               <span className="row" style={{ gap: 8, justifyContent: 'center' }}>
                 <Icon name="photo" size={16} /> Add a photo
               </span>
