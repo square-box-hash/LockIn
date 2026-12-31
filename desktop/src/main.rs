@@ -104,7 +104,7 @@ impl App {
         self.phrase.clear();
         self.screen = Screen::Test;
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::AlwaysOnTop(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
     }
 
     fn end_test(&mut self, ctx: &egui::Context, emergency: bool) {
@@ -124,7 +124,7 @@ impl App {
         });
         self.store.save();
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
-        ctx.send_viewport_cmd(egui::ViewportCommand::AlwaysOnTop(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
         self.editing = Some(id);
         self.editing_score.clear();
         self.screen = Screen::Progress;
