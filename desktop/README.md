@@ -22,6 +22,10 @@ A pure-Rust desktop app for the LockIn test mode. No Tauri, no webview — egui/
 - **Retake** — the Retake button starts a new test with that paper pre-selected and
   its total marks filled in.
 
+## Download
+
+[![Download LockIn Desktop for Windows](https://img.shields.io/badge/Download%20.exe-Windows%20(64--bit)-2ea44f?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/square-box-hash/LockIn/releases/latest/download/lockin-desktop.exe)
+
 ## Build and run (Windows)
 
 1. Install Rust: <https://rustup.rs> (stable, `x86_64-pc-windows-msvc`).
