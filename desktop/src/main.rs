@@ -51,7 +51,6 @@ struct App {
     editing: Option<u64>,
     editing_score: String,
     phrase: String,
-    notice: String,
 }
 
 impl App {
@@ -76,7 +75,6 @@ impl App {
             editing: None,
             editing_score: String::new(),
             phrase: String::new(),
-            notice: String::new(),
         }
     }
 

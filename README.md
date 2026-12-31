@@ -4,9 +4,14 @@ An offline-first desktop study suite for JEE Main & Advanced aspirants: a syllab
 tracker with spaced repetition, a dynamic SWOT engine, a timed PYQ practice bank,
 and a Study Mode you cannot casually cancel.
 
-Built with React + TypeScript + SQLite (WASM). Runs in a browser today; the Tauri
-shell that adds OS-level process and network blocking is specified in
-[`docs/tauri-roadmap.md`](docs/tauri-roadmap.md).
+Built with React + TypeScript + SQLite (WASM). Runs in a browser today, and as a
+native **pure-Rust Windows app** in [`desktop/`](desktop/README.md).
+
+[![Download LockIn Desktop for Windows](https://img.shields.io/badge/Download%20.exe-Windows%20(64--bit)-2ea44f?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/square-box-hash/LockIn/releases/latest/download/lockin-desktop.exe)
+
+The button downloads the latest `lockin-desktop.exe` — a single self-contained file, no
+installer. Every push to `main` rebuilds and republishes it (see
+[`.github/workflows/desktop.yml`](.github/workflows/desktop.yml)).
 
 ---
 
