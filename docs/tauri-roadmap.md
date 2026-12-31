@@ -1,5 +1,8 @@
 # Tauri shell + OS-level Study Mode
 
+> **Superseded.** The desktop app is built in pure Rust (egui/eframe) in `desktop/` — no Tauri, no webview.
+> This document is kept as the reference for the process-blocking rules and the crash-recovery watchdog.
+
 The web build cannot block anything. This document is the spec for the Tauri v2
 shell that adds real process and network blocking, and it is the only place the
 Rust side is described.

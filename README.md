@@ -157,9 +157,16 @@ above `src/db/api.ts`.
 
 ---
 
+## Desktop app (pure Rust)
+
+`desktop/` is a native Windows app in Rust — egui/eframe, no Tauri and no webview. Hard test mode (fullscreen,
+always on top, whitelist-only apps, close refused), a large countdown, `Ctrl +` / `Ctrl -` zoom, notes typed during
+the test, downloaded papers with scores and progress, and retake. See [desktop/README.md](desktop/README.md).
+
 ## Roadmap
 
-1. Tauri v2 shell with the Rust blocker and crash-recovery watchdog ([spec](docs/tauri-roadmap.md)).
+1. ~~Tauri v2 shell~~ — built as a pure-Rust desktop app instead ([desktop/](desktop/)); the blocker spec in
+   [docs/tauri-roadmap.md](docs/tauri-roadmap.md) is the reference for the process rules.
 2. Gemini adapter for the Socratic solver on questions with no prepared solution.
 3. Rough-work analyzer (vision) → automatic mistake tagging.
 4. PYQ archive importer UI with a topic matcher and a preview before commit.

@@ -1,0 +1,18 @@
+[package]
+name = "lockin-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "LockIn for Windows, in pure Rust: hard test mode, notes, papers, scores and progress."
+license = "MIT"
+
+[dependencies]
+eframe = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.32"
+rfd = "0.14"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true
