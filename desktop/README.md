@@ -4,7 +4,7 @@ A pure-Rust desktop app for the LockIn test mode. No Tauri, no webview — egui/
 
 ## What it does
 
-- **Hard test mode** — pick a duration, tick the apps that may stay open, start.
+- **Hard test mode** — pick a duration, tick the apps that may stay open (every app on your desktop and Start Menu is listed, searchable), start.
   The window goes fullscreen and always-on-top, refuses to close, re-focuses itself
   every second, and every two seconds closes any user app that is not on the whitelist.
   System processes (`explorer.exe`, `dwm.exe`, services, …) and anything under

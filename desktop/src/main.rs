@@ -12,6 +12,7 @@ use egui::{Color32, FontFamily, FontId, Margin, RichText, Rounding, Stroke};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod apps;
 mod lock;
 mod store;
 
@@ -199,6 +200,8 @@ struct App {
     session: Option<Session>,
     minutes: u32,
     running: Vec<String>,
+    apps: Vec<apps::AppEntry>,
+    app_search: String,
     paper_pick: Option<u64>,
     new_title: String,
     new_subject: String,
@@ -217,6 +220,7 @@ impl App {
         cc.egui_ctx.set_zoom_factor(store.settings.zoom);
         let mut guard = lock::Guard::new();
         let running = guard.running_apps();
+        let installed = apps::installed_apps(&running);
         App {
             store,
             guard,
@@ -224,6 +228,8 @@ impl App {
             session: None,
             minutes: 60,
             running,
+            apps: installed,
+            app_search: String::new(),
             paper_pick: None,
             new_title: String::new(),
             new_subject: String::new(),
@@ -658,25 +664,56 @@ impl App {
                 );
 
                 ui.add_space(6.0);
-                ui.label(RichText::new("Whitelist").size(12.0).color(INK3));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Apps").size(12.0).color(INK3));
+                    ui.label(
+                        RichText::new(format!(
+                            "{} apps · {} allowed to stay open",
+                            self.apps.len(),
+                            self.store.settings.whitelist.len()
+                        ))
+                        .size(11.5)
+                        .color(FAINT),
+                    );
+                });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.app_search)
+                        .hint_text("Search your desktop and Start Menu apps…")
+                        .desired_width(f32::INFINITY),
+                );
                 egui::ScrollArea::vertical()
-                    .id_salt("whitelist")
-                    .max_height(190.0)
+                    .id_salt("apps")
+                    .max_height(230.0)
                     .show(ui, |ui| {
-                        let running = self.running.clone();
-                        if running.is_empty() {
-                            ui.label(RichText::new("No user apps are running.").size(12.0).color(FAINT));
-                        }
-                        for app in running {
-                            let mut on = self.store.settings.whitelist.iter().any(|w| w == &app);
-                            if ui.checkbox(&mut on, app.as_str()).changed() {
+                        let q = self.app_search.trim().to_lowercase();
+                        let mut shown = 0;
+                        for i in 0..self.apps.len() {
+                            let name = self.apps[i].name.clone();
+                            let exe = self.apps[i].exe.clone();
+                            if !q.is_empty()
+                                && !name.to_lowercase().contains(&q)
+                                && !exe.contains(&q)
+                            {
+                                continue;
+                            }
+                            shown += 1;
+                            let mut on = self.store.settings.whitelist.iter().any(|w| w == &exe);
+                            if ui
+                                .checkbox(&mut on, format!("{name}   ({exe}.exe)"))
+                                .changed()
+                            {
                                 if on {
-                                    self.store.settings.whitelist.push(app.clone());
+                                    self.store.settings.whitelist.push(exe);
                                 } else {
-                                    self.store.settings.whitelist.retain(|w| w != &app);
+                                    self.store.settings.whitelist.retain(|w| w != &exe);
                                 }
                                 self.store.save();
                             }
+                        }
+                        if shown == 0 {
+                            ui.label(
+                                RichText::new("No app matches that search.").size(12.0).color(FAINT),
+                            );
                         }
                     });
 
@@ -699,8 +736,9 @@ impl App {
                     ui.label(RichText::new(format!("·  {line}")).size(12.5).color(INK2));
                 }
                 ui.add_space(8.0);
-                if ghost_button(ui, "Refresh running apps").clicked() {
+                if ghost_button(ui, "Refresh apps").clicked() {
                     self.running = self.guard.running_apps();
+                    self.apps = apps::installed_apps(&self.running);
                 }
                 ui.label(
                     RichText::new(format!("{} user apps running now", self.running.len()))
