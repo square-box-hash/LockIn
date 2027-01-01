@@ -189,7 +189,6 @@ struct Session {
     paper_title: String,
     total_marks: f64,
     notes: String,
-    last_guard: Instant,
     last_focus: Instant,
     finished: bool,
     closed: Vec<String>,
@@ -201,8 +200,9 @@ struct App {
     screen: Screen,
     session: Option<Session>,
     minutes: u32,
-    running: Vec<String>,
     apps: Vec<apps::AppEntry>,
+    apps_slot: Arc<Mutex<Option<Vec<apps::AppEntry>>>>,
+    apps_loading: bool,
     app_search: String,
     paper_pick: Option<u64>,
     new_title: String,
@@ -222,17 +222,29 @@ impl App {
         install_style(&cc.egui_ctx);
         let store = Store::load();
         cc.egui_ctx.set_zoom_factor(store.settings.zoom);
-        let mut guard = lock::Guard::new();
-        let running = guard.running_apps();
-        let installed = apps::installed_apps(&running);
+        let guard = lock::Guard::new();
+        let apps_slot: Arc<Mutex<Option<Vec<apps::AppEntry>>>> = Arc::new(Mutex::new(None));
+        {
+            // Scanning the desktop/Start Menu shortcuts takes a moment — never on the UI thread.
+            let slot = apps_slot.clone();
+            let guard_for_scan = guard.clone();
+            std::thread::spawn(move || {
+                let running = guard_for_scan.running_apps();
+                let list = apps::installed_apps(&running);
+                if let Ok(mut s) = slot.lock() {
+                    *s = Some(list);
+                }
+            });
+        }
         App {
             store,
             guard,
             screen: Screen::Home,
             session: None,
             minutes: 60,
-            running,
-            apps: installed,
+            apps: Vec::new(),
+            apps_slot,
+            apps_loading: true,
             app_search: String::new(),
             paper_pick: None,
             new_title: String::new(),
@@ -263,18 +275,24 @@ impl App {
             paper_title: title,
             total_marks: total,
             notes: String::new(),
-            last_guard: now,
             last_focus: now,
             finished: false,
             closed: Vec::new(),
         });
         self.phrase.clear();
         self.screen = Screen::Test;
+        // The guard works on its own thread — this returns immediately.
+        if self.store.settings.allow_only {
+            self.guard.start(self.store.settings.whitelist.clone());
+        } else {
+            self.guard.stop();
+        }
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
     }
 
     fn end_test(&mut self, ctx: &egui::Context, emergency: bool) {
+        self.guard.stop();
         let Some(s) = self.session.take() else { return };
         let elapsed = s.started.elapsed().as_secs() as i64;
         let id = self.store.new_id();
@@ -303,14 +321,10 @@ impl App {
             s.finished = true;
         }
         if !s.finished {
-            if s.last_guard.elapsed() >= Duration::from_secs(2) {
-                s.last_guard = Instant::now();
-                if self.store.settings.allow_only {
-                    let closed = self.guard.enforce(&self.store.settings.whitelist);
-                    if !closed.is_empty() {
-                        s.closed = closed;
-                    }
-                }
+            // The guard closes apps on its own thread; here we only read what it closed.
+            let closed = self.guard.take_closed();
+            if !closed.is_empty() {
+                s.closed = closed;
             }
             if s.last_focus.elapsed() >= Duration::from_secs(1) {
                 s.last_focus = Instant::now();
@@ -465,6 +479,19 @@ impl App {
                         });
                     });
             });
+    }
+
+    fn refresh_apps(&mut self) {
+        self.apps_loading = true;
+        let slot = self.apps_slot.clone();
+        let guard = self.guard.clone();
+        std::thread::spawn(move || {
+            let running = guard.running_apps();
+            let list = apps::installed_apps(&running);
+            if let Ok(mut s) = slot.lock() {
+                *s = Some(list);
+            }
+        });
     }
 
     fn check_updates(&mut self) {
@@ -626,6 +653,12 @@ impl eframe::App for App {
         }
         if zoom_reset {
             self.set_zoom(ctx, 1.0);
+        }
+
+        let loaded = self.apps_slot.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(list) = loaded {
+            self.apps = list;
+            self.apps_loading = false;
         }
 
         if !self.auto_checked {
@@ -845,6 +878,13 @@ impl App {
                     .show(ui, |ui| {
                         let q = self.app_search.trim().to_lowercase();
                         let mut shown = 0;
+                        if self.apps_loading {
+                            ui.label(
+                                RichText::new("Scanning your desktop and Start Menu…")
+                                    .size(12.0)
+                                    .color(FAINT),
+                            );
+                        }
                         for i in 0..self.apps.len() {
                             let name = self.apps[i].name.clone();
                             let exe = self.apps[i].exe.clone();
@@ -895,13 +935,16 @@ impl App {
                 }
                 ui.add_space(8.0);
                 if ghost_button(ui, "Refresh apps").clicked() {
-                    self.running = self.guard.running_apps();
-                    self.apps = apps::installed_apps(&self.running);
+                    self.refresh_apps();
                 }
                 ui.label(
-                    RichText::new(format!("{} user apps running now", self.running.len()))
-                        .size(12.0)
-                        .color(FAINT),
+                    RichText::new(if self.apps_loading {
+                        "Scanning your desktop and Start Menu…".to_string()
+                    } else {
+                        format!("{} apps listed", self.apps.len())
+                    })
+                    .size(12.0)
+                    .color(FAINT),
                 );
             });
         });
