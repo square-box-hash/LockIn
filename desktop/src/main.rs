@@ -9,14 +9,16 @@
 
 use eframe::egui;
 use egui::{Color32, FontFamily, FontId, Margin, RichText, Rounding, Stroke};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod apps;
 mod lock;
 mod store;
+mod update;
 
 use store::{fmt_countdown, fmt_time, Attempt, Paper, Store};
+use update::UpdateState;
 
 // ---- palette, copied from the web app's styles.css ----
 const CANVAS: Color32 = Color32::from_rgb(0xfa, 0xf9, 0xf5);
@@ -210,6 +212,8 @@ struct App {
     editing: Option<u64>,
     editing_score: String,
     phrase: String,
+    update: Arc<Mutex<UpdateState>>,
+    auto_checked: bool,
 }
 
 impl App {
@@ -238,6 +242,8 @@ impl App {
             editing: None,
             editing_score: String::new(),
             phrase: String::new(),
+            update: Arc::new(Mutex::new(UpdateState::Idle)),
+            auto_checked: false,
         }
     }
 
@@ -451,9 +457,146 @@ impl App {
                                     .size(11.0)
                                     .color(FAINT),
                             );
+                            ui.label(
+                                RichText::new(format!("build {}", update::build_short()))
+                                    .size(11.0)
+                                    .color(FAINT),
+                            );
                         });
                     });
             });
+    }
+
+    fn check_updates(&mut self) {
+        if let Ok(mut st) = self.update.lock() {
+            if matches!(*st, UpdateState::Checking | UpdateState::Downloading) {
+                return;
+            }
+            *st = UpdateState::Checking;
+        }
+        let slot = self.update.clone();
+        std::thread::spawn(move || {
+            let next = match update::check_latest() {
+                Ok(sha) if sha == update::BUILD => UpdateState::UpToDate,
+                Ok(sha) => UpdateState::Available { sha },
+                Err(e) => UpdateState::Failed(e),
+            };
+            if let Ok(mut st) = slot.lock() {
+                *st = next;
+            }
+        });
+    }
+
+    fn download_update(&mut self) {
+        if let Ok(mut st) = self.update.lock() {
+            *st = UpdateState::Downloading;
+        }
+        let slot = self.update.clone();
+        std::thread::spawn(move || {
+            let dest = update::staged_exe();
+            let next = match update::download_latest(&dest) {
+                Ok(()) => UpdateState::Ready,
+                Err(e) => UpdateState::Failed(e),
+            };
+            if let Ok(mut st) = slot.lock() {
+                *st = next;
+            }
+        });
+    }
+
+    fn apply_update(&mut self) {
+        let dest = update::staged_exe();
+        if let Err(e) = update::apply_update(&dest) {
+            if let Ok(mut st) = self.update.lock() {
+                *st = UpdateState::Failed(e);
+            }
+        }
+    }
+
+    fn update_card(&mut self, ui: &mut egui::Ui) {
+        let state = self
+            .update
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or(UpdateState::Idle);
+        card(ui, SURFACE, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Updates").size(18.0).family(bold()).color(INK));
+                ui.label(
+                    RichText::new(format!("build {}", update::build_short()))
+                        .size(12.0)
+                        .color(FAINT),
+                );
+            });
+            match &state {
+                UpdateState::Idle => {
+                    ui.label(RichText::new("Not checked yet.").size(12.5).color(INK3));
+                }
+                UpdateState::Checking => {
+                    ui.label(
+                        RichText::new("Checking GitHub for a newer build…")
+                            .size(12.5)
+                            .color(INK3),
+                    );
+                }
+                UpdateState::UpToDate => {
+                    ui.label(
+                        RichText::new("You are on the latest build.")
+                            .size(12.5)
+                            .color(INK3),
+                    );
+                }
+                UpdateState::Available { sha } => {
+                    ui.label(
+                        RichText::new(format!(
+                            "A newer build is ready — {} (you have {}).",
+                            update::short(sha),
+                            update::build_short()
+                        ))
+                        .size(12.5)
+                        .color(INK),
+                    );
+                }
+                UpdateState::Downloading => {
+                    ui.label(
+                        RichText::new("Downloading the new exe…")
+                            .size(12.5)
+                            .color(INK3),
+                    );
+                }
+                UpdateState::Ready => {
+                    ui.label(
+                        RichText::new("Update downloaded — restart to apply it.")
+                            .size(12.5)
+                            .color(INK),
+                    );
+                }
+                UpdateState::Failed(e) => {
+                    ui.label(
+                        RichText::new(format!("Update check failed: {e}"))
+                            .size(12.5)
+                            .color(Color32::from_rgb(0xc6, 0x28, 0x28)),
+                    );
+                }
+            }
+            ui.horizontal(|ui| match state {
+                UpdateState::Available { .. } => {
+                    if primary_button(ui, "Download update").clicked() {
+                        self.download_update();
+                    }
+                }
+                UpdateState::Ready => {
+                    if primary_button(ui, "Restart and update").clicked() {
+                        self.apply_update();
+                    }
+                }
+                _ => {
+                    if ghost_button(ui, "Check for updates").clicked() {
+                        self.check_updates();
+                    }
+                }
+            });
+        });
     }
 
     fn set_zoom(&mut self, ctx: &egui::Context, zoom: f32) {
@@ -483,6 +626,19 @@ impl eframe::App for App {
         }
         if zoom_reset {
             self.set_zoom(ctx, 1.0);
+        }
+
+        if !self.auto_checked {
+            self.auto_checked = true;
+            self.check_updates();
+        }
+        let pending = self
+            .update
+            .lock()
+            .map(|st| matches!(*st, UpdateState::Checking | UpdateState::Downloading))
+            .unwrap_or(false);
+        if pending {
+            ctx.request_repaint_after(Duration::from_millis(400));
         }
 
         // A running test cannot be closed with the window button.
@@ -592,6 +748,8 @@ impl App {
             }
         });
 
+        ui.add_space(14.0);
+        self.update_card(ui);
         ui.add_space(14.0);
         card(ui, SURFACE, |ui| {
             ui.label(RichText::new("How test mode works").size(18.0).family(bold()).color(INK));
