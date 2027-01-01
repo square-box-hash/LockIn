@@ -26,6 +26,8 @@ jobs:
 
       - name: Build
         run: cargo build --release
+        env:
+          LOCKIN_BUILD: ${{ github.sha }}
 
       - name: Stage the exe
         run: copy target\release\lockin-desktop.exe lockin-desktop.exe

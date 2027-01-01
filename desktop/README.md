@@ -21,6 +21,9 @@ A pure-Rust desktop app for the LockIn test mode. No Tauri, no webview — egui/
   Progress screen show every attempt, its score and percentage.
 - **Retake** — the Retake button starts a new test with that paper pre-selected and
   its total marks filled in.
+- **Over-the-air updates** — the app checks GitHub for a newer build (it compares its
+  own build sha with `main`), and the Updates card on the Dashboard downloads the new
+  exe and swaps it in on restart. No installer, no manual download.
 
 ## Download
 
